@@ -840,49 +840,96 @@ async function startCinejoyPlayer(kind, id, title, season, episode, detail = nul
     link.subtitles = [...(link.subtitles || []), { file: sub.url, label: t.label }];
     selectSubtitleIndex(link, video.textTracks.length - 1);
   };
+  /* ArkPlayer menus follow ARKTheater's Android beta player: Server lists
+     each provider once (plus the embed Player Servers), Quality picks among
+     that provider's links with the same audio, Audio picks among its
+     languages. The cinejoy Servers panel still lists every link. */
+  const audioOf = link => ArkPlayer.audioLabelForLink(link);
+  const qualityOf = link => link?.quality || 'Auto';
+  const providerLinks = name => activePlayback.links.filter(l => l.providerName === name);
+  const playLink = link => { select(link, null); if (list.dataset.mode !== 'subtitles') renderSources(); };
+  const syncArkQuality = () => {
+    const ark = activePlayback?.ark; if (!ark) return;
+    const current = activePlayback.activeLink, hls = activePlayback.hls;
+    const sameAudio = current ? providerLinks(current.providerName).filter(l => audioOf(l) === audioOf(current)) : [];
+    const qualities = [...new Set(sameAudio.map(qualityOf))];
+    if (qualities.length > 1) {
+      ark.setQualityLevels(
+        qualities.map((q, index) => ({ index, label: esc(q), active: q === qualityOf(current) })),
+        index => { const next = sameAudio.find(l => qualityOf(l) === qualities[index]); if (next && next !== activePlayback.activeLink) playLink(next); },
+        { auto: false }
+      );
+      return;
+    }
+    const levels = activePlayback.hlsLevels || [];
+    if (hls && levels.length > 1) {
+      const selectLevel = levelIndex => {
+        hls.currentLevel = levelIndex;
+        ark.setQualityLevels(levels.map(l => ({ ...l, active: l.index === levelIndex })), selectLevel);
+      };
+      selectLevel(hls.currentLevel);
+      return;
+    }
+    ark.setQualityLevels(null, null);
+  };
+  const syncArkAudio = () => {
+    const ark = activePlayback?.ark; if (!ark) return;
+    const current = activePlayback.activeLink, hls = activePlayback.hls;
+    const siblings = current ? providerLinks(current.providerName) : [];
+    const labels = [...new Set(siblings.map(audioOf))];
+    if (labels.length > 1) {
+      ark.setAudioTracks(
+        labels.map((label, index) => ({ index, label: esc(label), active: label === audioOf(current) })),
+        index => {
+          const options = siblings.filter(l => audioOf(l) === labels[index]);
+          const next = options.find(l => qualityOf(l) === qualityOf(activePlayback.activeLink)) || options[0];
+          if (next && next !== activePlayback.activeLink) playLink(next);
+        }
+      );
+      return;
+    }
+    if (!hls || !hls.audioTracks || hls.audioTracks.length < 2) { ark.setAudioTracks(null, null); return; }
+    ark.setAudioTracks(
+      hls.audioTracks.map((t, index) => ({ index, label: esc(t.name || t.lang || `Track ${index + 1}`), active: index === hls.audioTrack })),
+      index => { hls.audioTrack = index; syncArkAudio(); }
+    );
+  };
   const syncArkServers = () => {
     const ark = activePlayback?.ark; if (!ark) return;
-    const servers = activePlayback.links.map((link, i) => ({
-      id: 'scraper:' + i,
-      label: esc(`${link.providerName} · ${link.server || 'Server'}${link.quality ? ' · ' + link.quality : ''}`),
-      active: link === activePlayback.activeLink,
-    })).concat(PLAYER_SOURCES.map(src => ({ id: 'embed:' + src.id, label: esc(`Embed · ${src.label}`), active: false })));
+    const current = activePlayback.activeLink;
+    const providers = [...new Set(activePlayback.links.map(l => l.providerName))];
+    const servers = providers.map(name => ({ id: 'provider:' + name, label: esc(name || 'Source'), active: name === current?.providerName }))
+      .concat(PLAYER_SOURCES.map(src => ({ id: 'embed:' + src.id, label: esc(`Embed · ${src.label}`), active: false })));
     ark.setServers(servers, sid => {
       if (sid.startsWith('embed:')) {
         const src = PLAYER_SOURCES.find(x => 'embed:' + x.id === sid);
         if (src) selectPlayerSource(src, null);
         return;
       }
-      const link = activePlayback.links[Number(sid.slice('scraper:'.length))];
-      if (link) { select(link, null); if (list.dataset.mode !== 'subtitles') renderSources(); }
+      const name = sid.slice('provider:'.length);
+      if (name === activePlayback.activeLink?.providerName) return;
+      const links = providerLinks(name), cur = activePlayback.activeLink;
+      const next = links.find(l => cur && audioOf(l) === audioOf(cur) && qualityOf(l) === qualityOf(cur))
+        || links.find(l => cur && audioOf(l) === audioOf(cur)) || links[0];
+      if (next) playLink(next);
     });
+    syncArkQuality();
+    syncArkAudio();
   };
-  activePlayback.onHlsAudio = hls => {
-    const ark = activePlayback?.ark; if (!ark || hls !== activePlayback.hls) return;
-    if (!hls.audioTracks || hls.audioTracks.length < 2) { ark.setAudioTracks(null, null); return; }
-    ark.setAudioTracks(
-      hls.audioTracks.map((t, index) => ({ index, label: esc(t.name || t.lang || `Track ${index + 1}`), active: index === hls.audioTrack })),
-      index => { hls.audioTrack = index; activePlayback.onHlsAudio(hls); }
-    );
-  };
+  activePlayback.onHlsAudio = hls => { if (hls === activePlayback?.hls) syncArkAudio(); };
   activePlayback.onHlsReady = (hls, data) => {
-    const ark = activePlayback?.ark; if (!ark || hls !== activePlayback.hls) return;
-    if (data.levels?.length > 1) {
-      const levels = data.levels.map((l, index) => ({
-        index, sortKey: l.height || l.bitrate || 0,
-        label: l.height ? `${l.height}p` : `${Math.round(l.bitrate / 1000)} kbps`,
-      })).sort((a, b) => b.sortKey - a.sortKey);
-      const selectLevel = levelIndex => {
-        hls.currentLevel = levelIndex;
-        ark.setQualityLevels(levels.map(l => ({ ...l, active: l.index === levelIndex })), selectLevel);
-      };
-      selectLevel(-1);
-    }
-    activePlayback.onHlsAudio(hls);
+    if (hls !== activePlayback?.hls) return;
+    activePlayback.hlsLevels = (data.levels || []).map((l, index) => ({
+      index, sortKey: l.height || l.bitrate || 0,
+      label: l.height ? `${l.height}p` : `${Math.round(l.bitrate / 1000)} kbps`,
+    })).sort((x, y) => y.sortKey - x.sortKey);
+    syncArkQuality();
+    syncArkAudio();
   };
   const attachArk = link => {
     const ark = ArkPlayer.attach(video, arkMeta);
     activePlayback.ark = ark;
+    activePlayback.hlsLevels = [];
     root.classList.add('ark-mode');
     selectSubtitleIndex(link, link.subtitles?.length ? 0 : -1);
     syncArkServers();

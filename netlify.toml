@@ -1,2 +1,13 @@
 [build]
+  publish = "."
   functions = "netlify/functions"
+
+[build.environment]
+  # ARKSCRAPER_BASE_URL is the public scraper address (https://arkscraper.duckdns.org),
+  # not a secret - it is written in app.js, sharedwatchlist.js and _auth.js on purpose.
+  # Skip it in the secrets scan so the build doesn't fail; ARKPLAY_STREAM_SECRET is
+  # still scanned and must never appear in the code.
+  SECRETS_SCAN_OMIT_KEYS = "ARKSCRAPER_BASE_URL"
+
+[functions]
+  node_bundler = "esbuild"

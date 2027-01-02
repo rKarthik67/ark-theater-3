@@ -66,13 +66,21 @@ const SharedWatchlist = (() => {
       voteAverage: remote.voteAverage ?? null,
       releaseDate: remote.releaseDate || null,
       addedAt: remote.addedAt ? Date.parse(remote.addedAt) : Date.now(),
+      lastWatchedAt: remote.lastWatchedAt ? Date.parse(remote.lastWatchedAt) : null,
     };
   }
 
   function mergeRemoteItems(remoteItems = [], remoteDeleted = []) {
     /* sync:false / queue:false — this data just came FROM the server, so
        reflecting it locally must not immediately re-push it right back. */
-    remoteItems.forEach(r => { const item = fromRemoteItem(r); if (item) Watchlist.add(item, { sync: false }); });
+    let touched = false;
+    remoteItems.forEach(r => {
+      const item = fromRemoteItem(r);
+      if (!item) return;
+      if (Watchlist.has(item.mediaType, item.id)) touched = Watchlist.applyRemote(item) || touched;
+      else Watchlist.add(item, { sync: false });
+    });
+    if (touched) document.dispatchEvent(new CustomEvent('ark:watchlist-changed'));
     remoteDeleted.forEach(r => { const item = fromRemoteItem(r); if (item) Watchlist.remove(item.mediaType, item.id, { queue: false }); });
   }
 
@@ -116,6 +124,20 @@ const SharedWatchlist = (() => {
     });
   }
 
+  /* Playback started here - bump the title's lastWatchedAt on the server so
+     ARKTheater and the other web app re-order their watchlist too. */
+  function markWatchedRemote(mediaType, id, at = Date.now()) {
+    return enqueue(async () => {
+      await ensureLibrary();
+      const data = await call(`/items/${mediaType}/${id}/watched`, {
+        method: 'POST',
+        body: { watchedAt: new Date(at).toISOString() },
+      });
+      mergeRemoteItems(data.items, data.deleted);
+      return data;
+    });
+  }
+
   /* Bulk upsert of the full local list, for Clear Watchlist / Import / the
      periodic background poll that picks up changes made on other devices. */
   function pullSync() {
@@ -140,6 +162,6 @@ const SharedWatchlist = (() => {
     isLinked: () => !!secret(),
     unlink: () => localStorage.removeItem(SECRET_KEY),
     ensureLibrary, createPairingCode, joinPairingCode,
-    addItemRemote, removeItemRemote, pullSync,
+    addItemRemote, removeItemRemote, markWatchedRemote, pullSync,
   };
 })();

@@ -13,8 +13,8 @@ const ARK_LANGUAGES = [
 const YEARS = Array.from({ length: new Date().getFullYear() - 1949 }, (_, i) => new Date().getFullYear() - i);
 const RATINGS = [9, 8, 7, 6, 5];
 const SORT_GROUPS = {
-  movie: [['popular', 'Popular'], ['top_rated', 'Top rated'], ['hidden_gems', 'Hidden gems'], ['newest', 'Newest'], ['in_theaters', 'In theaters'], ['upcoming', 'Upcoming']],
-  tv: [['popular', 'Popular'], ['top_rated', 'Top rated'], ['hidden_gems', 'Hidden gems'], ['newest', 'Newest'], ['airing', 'Airing now'], ['upcoming', 'Upcoming']],
+  movie: [['popular', 'Popular'], ['top_rated', 'Top Rated'], ['hidden_gems', 'Hidden Gems'], ['newest', 'Newest'], ['in_theaters', 'Now Playing'], ['upcoming', 'Upcoming']],
+  tv: [['popular', 'Popular'], ['top_rated', 'Top rated'], ['hidden_gems', 'Hidden gems'], ['newest', 'Newest'], ['airing', 'On this week'], ['today', 'On today']],
 };
 const CERTS = { movie: ['G', 'PG', 'PG-13', 'R'], tv: ['TV-Y', 'TV-PG', 'TV-14', 'TV-MA'] };
 const LENGTHS = [['short', 'Under 90m', { lte: 89 }], ['medium', '90m – 2h', { gte: 90, lte: 120 }], ['long', 'Over 2h', { gte: 121 }]];
@@ -30,7 +30,8 @@ function sortParams(t, key) {
   if (key === 'hidden_gems') return { sort_by: 'vote_average.desc', 'vote_count.gte': 20, 'vote_count.lte': 300 };
   if (key === 'newest') return { sort_by: `${dateField}.desc`, [`${dateField}.lte`]: today };
   if (key === 'in_theaters' && t === 'movie') return { sort_by: 'popularity.desc', 'release_date.gte': ago45, 'release_date.lte': today };
-  if (key === 'airing' && t === 'tv') return { sort_by: 'popularity.desc', 'air_date.gte': ago45, 'air_date.lte': today };
+  if (key === 'airing' && t === 'tv') return { sort_by: 'popularity.desc', 'air_date.gte': today, 'air_date.lte': new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) };
+  if (key === 'today' && t === 'tv') return { sort_by: 'popularity.desc', 'air_date.gte': today, 'air_date.lte': today };
   if (key === 'upcoming') return { sort_by: `${dateField}.asc`, [`${dateField}.gte`]: soon };
   return { sort_by: 'popularity.desc' };
 }
@@ -112,6 +113,13 @@ const ICON = {
   left: '<svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>',
   right: '<svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  shuffle: '<svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>',
+  sliders: '<svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
+  trend: '<svg viewBox="0 0 24 24"><path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/></svg>',
+  gem: '<svg viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M12 21 8 9l4-6 4 6z"/></svg>',
+  film: '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 9h5M2 15h5M17 9h5M17 15h5"/></svg>',
+  radio: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/></svg>',
   chev: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
 };
 let GENRES = {};
@@ -195,6 +203,66 @@ const posterRow = (title, items) => items?.length ? row(title, items.filter(i =>
 const top10Row = (title, items) => row(title, items.slice(0, 10).map((x, i) => `<div class="rank"><span class="num" aria-hidden="true">${i + 1}</span>${card(x)}</div>`).join(''), 'top10');
 const providerRow = provs => row('Browse by Provider', provs.map(p => `<a class="tile" href="#/provider/${p.provider_id}"><div class="ico"><img loading="lazy" src="${IMG}/w154${p.logo_path}" alt="${esc(p.provider_name)}"></div><span>${esc(p.provider_name)}</span></a>`).join(''));
 
+/* ---------- Continue Watching (cinejoy-style, backed by watchprogress.js) ---------- */
+const cwHref = e => `#/${e.mediaType === 'tv' ? 'series' : 'movie'}/${e.id}-${slug(e.title || '')}`;
+const cwPlay = e => `${e.mediaType}:${e.id}${e.mediaType === 'tv' ? `:${e.season}:${e.episode}` : ''}`;
+function cwCard(e) {
+  const item = { id: e.id, media_type: e.mediaType, title: e.mediaType === 'movie' ? e.title : undefined, name: e.mediaType === 'tv' ? e.title : undefined, poster_path: e.posterPath, backdrop_path: e.backdropPath, vote_average: e.voteAverage, release_date: e.releaseDate };
+  remember([item]);
+  const pct = Math.round(WatchProgress.fraction(e) * 100);
+  const left = WatchProgress.timeLeft(e);
+  const sub = [e.mediaType === 'tv' ? `S${e.season} E${e.episode}` : '', left].filter(Boolean).join(' · ') || (e.mediaType === 'tv' ? 'TV Show' : 'Movie');
+  const img = e.backdropPath ? `${IMG}/w780${e.backdropPath}` : e.posterPath ? `${IMG}/w500${e.posterPath}` : '';
+  const saved = Watchlist.has(e.mediaType, e.id);
+  const bar = pct ? `<span class="cw-bar"><i style="width:${Math.max(3, pct)}%"></i></span>` : '';
+  return `<div class="cw-card" data-cw="${e.mediaType}:${e.id}">
+    <div class="cw-thumb" data-play="${cwPlay(e)}" role="button" tabindex="0" aria-label="Resume ${esc(e.title)}">
+      ${img ? `<img loading="lazy" src="${img}" alt="">` : ''}
+      ${bar}
+      <div class="cw-hover">
+        <div class="cw-hover-progress">${bar}<small>${esc(left || sub)}</small></div>
+        <div class="cw-hover-actions">
+          <button class="cw-resume" data-play="${cwPlay(e)}">${ICON.play} Resume</button>
+          <a class="cw-info" data-action="info" href="${cwHref(e)}">${ICON.info} More Info</a>
+          <button class="cw-add${saved ? ' saved' : ''}" data-list="${e.mediaType}:${e.id}" aria-label="My List">${saved ? ICON.check : ICON.plus}</button>
+        </div>
+      </div>
+    </div>
+    <button class="cw-remove" data-cw-remove="${e.mediaType}:${e.id}" aria-label="Remove from Continue Watching">${ICON.close}</button>
+    <b class="cw-title">${esc(e.title)}</b><small class="cw-sub">${esc(sub)}</small>
+  </div>`;
+}
+function continueRow() {
+  const entries = WatchProgress.all();
+  if (!entries.length) return '';
+  return `<section class="row cw-row-section" id="cw-row"><div class="cw-head"><h2>Continue Watching <span class="cw-chev">${ICON.right}</span></h2><button class="cw-edit" aria-label="Edit Continue Watching">${ICON.pencil}</button></div><button class="arrow l" aria-label="Scroll left">${ICON.left}</button><button class="arrow r" aria-label="Scroll right">${ICON.right}</button><div class="track scrollbar-hide cw-track">${entries.map(cwCard).join('')}</div></section>`;
+}
+/* Swap in TMDB's English "titled" backdrop (the poster art with the logo
+   on it, as cinejoy uses) once it's known; the plain backdrop shows first. */
+async function upgradeCwArt(root) {
+  for (const c of root.querySelectorAll('.cw-card')) {
+    const [kind, id] = c.dataset.cw.split(':');
+    api(`/${kind}/${id}/images`, { include_image_language: 'en,null' }).then(d => {
+      const b = (d.backdrops || []).find(x => x.iso_639_1 === 'en');
+      const img = c.querySelector('.cw-thumb img');
+      if (b && img) img.src = `${IMG}/w780${b.file_path}`;
+    }).catch(() => {});
+  }
+}
+document.addEventListener('click', e => {
+  const edit = e.target.closest('.cw-edit');
+  if (edit) { const sec = edit.closest('.cw-row-section'); const on = sec.classList.toggle('editing'); edit.innerHTML = on ? ICON.check : ICON.pencil; return; }
+  const rm = e.target.closest('[data-cw-remove]');
+  if (rm) {
+    e.stopPropagation();
+    const [kind, id] = rm.dataset.cwRemove.split(':');
+    const card = rm.closest('.cw-card'), sec = rm.closest('.cw-row-section');
+    WatchProgress.remove(kind, Number(id));
+    card.remove();
+    if (sec && !sec.querySelector('.cw-card')) sec.remove();
+  }
+}, true);
+
 async function logoFor(kind, id) {
   if (!prefs().imageLogos) return null;
   try {
@@ -211,7 +279,9 @@ function heroCopy(x, logo, overviewFull) {
     ${metaRow(x, x.runtime ? [`<span>${ICON.clock}${Math.floor(x.runtime / 60)}h ${x.runtime % 60}m</span>`] : x.number_of_seasons ? [`<span>${x.number_of_seasons} Season${x.number_of_seasons > 1 ? 's' : ''}</span>`] : [])}
     ${x.overview ? `<p class="hero-overview" ${overviewFull ? 'style="-webkit-line-clamp:5"' : ''}>${esc(x.overview)}</p>` : ''}
     <div class="actions">
-      <button class="btn-primary" data-play="${kindOf(x)}:${x.id}">${ICON.play} Play</button>
+      ${(() => { const cw = WatchProgress.get(kindOf(x), x.id); return cw
+        ? `<button class="btn-primary" data-play="${kindOf(x)}:${x.id}${cw.season ? `:${cw.season}:${cw.episode}` : ''}">${ICON.play} Resume${cw.season ? ` S${cw.season} E${cw.episode}` : ''}</button>`
+        : `<button class="btn-primary" data-play="${kindOf(x)}:${x.id}">${ICON.play} Play</button>`; })()}
       <div class="action-pill"><button data-list="${kindOf(x)}:${x.id}" aria-label="Add to list" class="${saved ? 'saved' : ''}">${saved ? ICON.check : ICON.plus}</button><span class="sep"></span><a href="${hrefOf(x)}"><button aria-label="More info" tabindex="-1">${ICON.info}</button></a></div>
     </div></div>`;
 }
@@ -258,171 +328,363 @@ async function pageHome() {
   app.append(heroEl);
   const rows = document.createElement('div');
   rows.className = 'rows';
-  rows.innerHTML = providerRow(providers) + top10Row('Top 10 today', trendAll.results.filter(x => x.poster_path)) +
+  rows.innerHTML = continueRow() + providerRow(providers) + top10Row('Top 10 today', trendAll.results.filter(x => x.poster_path)) +
     posterRow('Trending Movies', trendMovies.results) + posterRow('Trending Shows', trendTv.results) +
     posterRow('Top Rated Movies', topMovies.results) + posterRow('Top Rated Shows', topTv.results) +
     (Watchlist.all().length ? posterRow('My List', Watchlist.sorted('addedAt').map(fromWlItem)) : '');
   app.append(rows);
+  upgradeCwArt(rows);
 }
 
-const FILTER_DEFAULTS = () => ({ genre: '', sortKey: 'popular', yearMin: 1920, yearMax: new Date().getFullYear(), cert: '', length: '', providers: [], studios: [], countries: [] });
+const FILTER_DEFAULTS = () => ({ genre: '', sortKey: 'popular', yearMin: 1920, yearMax: new Date().getFullYear(), rating: 0, cert: '', length: '', providers: [], studios: [], countries: [], theme: '' });
+/* cinejoy's "Browse by theme" row - TMDB keyword ids (checked against
+   /search/keyword); Romcom uses the Romance+Comedy genres on movies. */
+const THEMES_BROWSE = [
+  ['true-story', 'True story', { with_keywords: '9672' }],
+  ['heist', 'Heist', { with_keywords: '10051' }],
+  ['whodunit', 'Whodunit', { with_keywords: '12570' }],
+  ['time-travel', 'Time travel', { with_keywords: '4379' }],
+  ['serial-killers', 'Serial killers', { with_keywords: '10714' }],
+  ['spies', 'Spies', { with_keywords: '470' }],
+  ['survival', 'Survival', { with_keywords: '10349' }],
+  ['dark-comedy', 'Dark comedy', { with_keywords: '10123' }],
+  ['coming-of-age', 'Coming of age', { with_keywords: '10683' }],
+  ['superheroes', 'Superheroes', { with_keywords: '9715' }],
+  ['slasher', 'Slasher', { with_keywords: '12339' }],
+  ['romcom', 'Romcom', { movie: { with_genres: '10749,35' }, tv: { with_keywords: '389245' } }],
+  ['anime', 'Anime', { with_keywords: '210024' }],
+  ['musical', 'Musical', { with_keywords: '4344' }],
+];
+const themeParams = (t, key) => {
+  const th = THEMES_BROWSE.find(x => x[0] === key);
+  if (!th) return {};
+  return th[2][t] || (th[2].movie || th[2].tv ? {} : th[2]);
+};
+const SORT_ICONS = { popular: 'trend', top_rated: 'star', hidden_gems: 'gem', newest: 'cal', in_theaters: 'film', airing: 'radio', today: 'cal', upcoming: 'cal' };
+const RATING_STEPS = [[0, 'Any rating'], [6, '6+'], [7, '7+'], [8, '8+']];
+
 async function pageBrowse(kind, opts = {}) {
   await loadGenres();
   const t = kind === 'tv' ? 'tv' : 'movie';
-  const genres = (await api(`/genre/${t}/list`)).genres;
+  const noun = t === 'tv' ? 'shows' : 'movies';
   const thisYear = new Date().getFullYear();
-  let page = 1, lang = '';
-  const f = FILTER_DEFAULTS();
-  const d2 = { ...f }; // draft state edited live inside the modal, applied on "Show"
-  const title = opts.title || (t === 'tv' ? 'Shows' : 'Movies');
-  const certs = CERTS[t];
-  const lengthLabel = key => (LENGTHS.find(l => l[0] === key) || [, 'Any'])[1];
-  const sortLabel = key => (SORT_GROUPS[t].find(s => s[0] === key) || [, 'Popular'])[1];
-  const yearLabel = () => (d2.yearMin <= 1920 && d2.yearMax >= thisYear) ? 'Any year' : (d2.yearMin === d2.yearMax ? `${d2.yearMin}` : `${d2.yearMin} – ${d2.yearMax}`);
-
-  app.innerHTML = `<section class="page"><div class="page-title-row"><h1>${esc(title)}</h1>${opts.endpoint ? '' : `<select class="season-select" id="lang-select">${ARK_LANGUAGES.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select>`}</div><p class="sub">${esc(opts.sub || 'Popular right now')}</p>
-    ${opts.provider || opts.endpoint ? '' : `<div class="chips"><button class="chip on" id="open-filters">${ICON.tag || ''}Filters</button></div>`}
-    <div class="grid" id="grid"></div><div class="more"><button class="chip" id="more">Load more</button></div></section>
-
-    ${opts.provider || opts.endpoint ? '' : `<div class="overlay filters-overlay" id="filters-overlay" hidden>
-      <div class="filters-backdrop" data-close></div>
-      <div class="filters-sheet">
-        <div class="filters-handle"></div>
-        <div class="filters-head"><h2>Filters</h2><button class="icon-btn" data-close aria-label="Close">${ICON.close || '×'}</button></div>
-        <div class="filters-body">
-          <div class="filters-row-head"><b>Genre</b></div>
-          <div class="chips" id="f-genre"><button class="chip on" data-g="">All</button>${genres.map(g => `<button class="chip" data-g="${g.id}">${esc(g.name)}</button>`).join('')}</div>
-
-          <div class="filters-row-head"><b>Sort by</b></div>
-          <div class="chips f-grid" id="f-sort">${SORT_GROUPS[t].map(([k, l]) => `<button class="chip${k === 'popular' ? ' on' : ''}" data-sort="${k}">${esc(l)}</button>`).join('')}</div>
-
-          <div class="filters-row-head"><b>Released</b><span class="f-value" id="f-year-label">Any year</span></div>
-          <div class="f-range"><input type="range" class="f-range-min" min="1920" max="${thisYear}" value="1920"><input type="range" class="f-range-max" min="1920" max="${thisYear}" value="${thisYear}"><div class="f-range-track"></div><div class="f-range-fill"></div></div>
-          <div class="f-range-labels"><span>Older</span><span>Now</span></div>
-          <div class="chips f-grid" id="f-decade">
-            <button class="chip" data-decade="${thisYear}:${thisYear}">${thisYear}</button>
-            <button class="chip" data-decade="2020:2029">2020s</button>
-            <button class="chip" data-decade="2010:2019">2010s</button>
-            <button class="chip" data-decade="2000:2009">2000s</button>
-            <button class="chip" data-decade="1990:1999">90s</button>
-            <button class="chip" data-decade="1980:1989">80s</button>
-            <button class="chip" data-decade="1970:1979">70s</button>
-            <button class="chip" data-decade="1920:1969">Older</button>
-          </div>
-
-          <div class="filters-row-head"><b>${t === 'tv' ? 'TV Rating' : 'Age rating'}</b><span class="f-value" id="f-cert-label">Any</span></div>
-          <div class="chips f-grid" id="f-cert"><button class="chip on" data-cert="">Any</button>${certs.map(c => `<button class="chip" data-cert="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-
-          ${t === 'movie' ? `<div class="filters-row-head"><b>Length</b><span class="f-value" id="f-length-label">Any</span></div>
-          <div class="chips f-grid" id="f-length"><button class="chip on" data-length="">Any</button>${LENGTHS.map(([k, l]) => `<button class="chip" data-length="${k}">${esc(l)}</button>`).join('')}</div>` : ''}
-
-          <div class="filters-row-head"><b>Streaming on</b><span class="f-value" id="f-providers-label">Any</span></div>
-          <div class="f-logo-grid" id="f-providers"></div>
-
-          <div class="filters-row-head"><b>Studio</b><span class="f-value" id="f-studio-label">Any</span></div>
-          <div class="f-dropdown" id="f-studio-dd"><button class="f-dropdown-btn" id="f-studio-btn">Choose studios${ICON.chev}</button><div class="f-dropdown-panel hidden" id="f-studio-panel">${STUDIOS.map(([v, l]) => `<label class="f-check-row"><input type="checkbox" value="${v}"><span>${esc(l)}</span></label>`).join('')}</div></div>
-
-          <div class="filters-row-head"><b>Country</b><span class="f-value" id="f-country-label">Any</span></div>
-          <div class="f-dropdown" id="f-country-dd"><button class="f-dropdown-btn" id="f-country-btn">Choose countries${ICON.chev}</button><div class="f-dropdown-panel hidden" id="f-country-panel">${COUNTRIES.map(([v, l]) => `<label class="f-check-row"><input type="checkbox" value="${v}"><span>${esc(l)}</span></label>`).join('')}</div></div>
-        </div>
-        <div class="filters-foot"><button class="btn-primary" id="f-apply">Show ${t === 'tv' ? 'shows' : 'movies'}</button></div>
-      </div>
-    </div>`}`;
-
-  const grid = $('#grid');
   const dateField = t === 'tv' ? 'first_air_date' : 'primary_release_date';
-  const buildParams = (state, pg) => {
-    const sp = sortParams(t, state.sortKey);
-    const explicitGte = state.yearMin > 1920 ? `${state.yearMin}-01-01` : undefined;
-    const explicitLte = state.yearMax < thisYear ? `${state.yearMax}-12-31` : undefined;
-    return {
-      page: pg, with_genres: state.genre || undefined, with_original_language: lang || undefined,
-      ...sp,
-      'vote_count.gte': sp['vote_count.gte'] ?? 50,
-      [`${dateField}.gte`]: explicitGte ?? sp[`${dateField}.gte`],
-      [`${dateField}.lte`]: explicitLte ?? sp[`${dateField}.lte`],
-      certification_country: state.cert ? 'US' : undefined, certification: state.cert || undefined,
-      'with_runtime.gte': (LENGTHS.find(l => l[0] === state.length) || [])[2]?.gte, 'with_runtime.lte': (LENGTHS.find(l => l[0] === state.length) || [])[2]?.lte,
-      with_watch_providers: state.providers.join('|') || undefined, watch_region: state.providers.length ? settings().region : undefined,
-      with_companies: state.studios.join('|') || undefined, with_origin_country: state.countries.join('|') || undefined,
+
+  /* Provider / category pages keep the plain title + grid layout. */
+  if (opts.provider || opts.endpoint) {
+    let page = 1;
+    app.innerHTML = `<section class="page"><div class="page-title-row"><h1>${esc(opts.title || (t === 'tv' ? 'Shows' : 'Movies'))}</h1></div><p class="sub">${esc(opts.sub || 'Popular right now')}</p><div class="grid" id="grid"></div><div class="more"><button class="chip" id="more">Load more</button></div></section>`;
+    const grid = $('#grid');
+    const load = async () => {
+      const resp = opts.endpoint ? await api(opts.endpoint, { page }) : await api(`/discover/${t}`, { page, sort_by: 'popularity.desc' });
+      remember(resp.results);
+      grid.insertAdjacentHTML('beforeend', resp.results.filter(x => x.poster_path).map(x => card({ ...x, media_type: t })).join(''));
+      $('#more').hidden = page >= resp.total_pages;
+      if (page === 1 && resp.results[0]) setAmbient(resp.results[0].backdrop_path);
     };
-  };
-  const load = async (reset) => {
-    if (reset) { page = 1; grid.innerHTML = ''; }
-    const resp = opts.endpoint ? await api(opts.endpoint, { page }) : await api(`/discover/${t}`, buildParams(f, page));
-    remember(resp.results);
-    grid.insertAdjacentHTML('beforeend', resp.results.filter(x => x.poster_path).map(x => card({ ...x, media_type: t })).join(''));
-    $('#more').hidden = page >= resp.total_pages;
-    if (page === 1 && resp.results[0]) setAmbient(resp.results[0].backdrop_path);
-  };
-  if ($('#lang-select')) $('#lang-select').onchange = e => { lang = e.target.value; load(true); };
-  $('#more').onclick = () => { page++; load(); };
-
-  if (!opts.provider && !opts.endpoint) {
-    const providers = (await api(`/watch/providers/${t}`, { watch_region: settings().region }).catch(() => ({ results: [] }))).results
-      .filter(p => CURATED_PROVIDERS.includes(p.provider_id));
-    $('#f-providers').innerHTML = providers.map(p => `<button class="f-logo-chip" data-provider="${p.provider_id}"><img src="${IMG}/w92${p.logo_path}" alt="${esc(p.provider_name)}"><span>${esc(p.provider_name)}</span></button>`).join('') || '<p class="empty">Unavailable in your region.</p>';
-
-    let countTimer;
-    const updateLiveCount = () => {
-      clearTimeout(countTimer);
-      countTimer = setTimeout(async () => {
-        try {
-          const resp = await api(`/discover/${t}`, buildParams(d2, 1));
-          $('#f-apply').textContent = `Show ${resp.total_results >= 10000 ? '10,000+' : resp.total_results.toLocaleString()} ${t === 'tv' ? 'shows' : 'movies'}`;
-        } catch { $('#f-apply').textContent = `Show ${t === 'tv' ? 'shows' : 'movies'}`; }
-      }, 400);
-    };
-
-    $('#open-filters').onclick = () => { $('#filters-overlay').hidden = false; updateLiveCount(); };
-    $('#filters-overlay').querySelectorAll('[data-close]').forEach(b => b.onclick = () => { $('#filters-overlay').hidden = true; });
-
-    $('#f-genre').onclick = e => { const c = e.target.closest('.chip'); if (!c) return; $('#f-genre').querySelectorAll('.chip').forEach(x => x.classList.remove('on')); c.classList.add('on'); d2.genre = c.dataset.g; updateLiveCount(); };
-    $('#f-sort').onclick = e => { const c = e.target.closest('.chip'); if (!c) return; $('#f-sort').querySelectorAll('.chip').forEach(x => x.classList.remove('on')); c.classList.add('on'); d2.sortKey = c.dataset.sort; updateLiveCount(); };
-    $('#f-cert').onclick = e => { const c = e.target.closest('.chip'); if (!c) return; $('#f-cert').querySelectorAll('.chip').forEach(x => x.classList.remove('on')); c.classList.add('on'); d2.cert = c.dataset.cert; $('#f-cert-label').textContent = c.dataset.cert || 'Any'; updateLiveCount(); };
-    if ($('#f-length')) $('#f-length').onclick = e => { const c = e.target.closest('.chip'); if (!c) return; $('#f-length').querySelectorAll('.chip').forEach(x => x.classList.remove('on')); c.classList.add('on'); d2.length = c.dataset.length; $('#f-length-label').textContent = c.dataset.length ? lengthLabel(c.dataset.length) : 'Any'; updateLiveCount(); };
-    $('#f-providers').onclick = e => { const c = e.target.closest('.f-logo-chip'); if (!c) return; c.classList.toggle('on'); const id = Number(c.dataset.provider); d2.providers = d2.providers.includes(id) ? d2.providers.filter(x => x !== id) : [...d2.providers, id]; $('#f-providers-label').textContent = d2.providers.length ? `${d2.providers.length} selected` : 'Any'; updateLiveCount(); };
-
-    const wireDropdown = (btnId, panelId, labelId, list, target) => {
-      const btn = $(btnId), panel = $(panelId);
-      btn.onclick = evt => { evt.stopPropagation(); panel.classList.toggle('hidden'); };
-      panel.querySelectorAll('input[type=checkbox]').forEach(cb => cb.onchange = () => {
-        const checked = [...panel.querySelectorAll('input:checked')];
-        target.length = 0; target.push(...checked.map(c => c.value));
-        $(labelId).textContent = checked.length ? checked.map(c => list.find(([v]) => v === c.value)[1]).join(', ') : 'Any';
-        btn.textContent = checked.length ? `${checked.length} selected` : 'Choose ' + (btnId.includes('studio') ? 'studios' : 'countries');
-        btn.insertAdjacentHTML('beforeend', ICON.chev);
-        updateLiveCount();
-      });
-    };
-    wireDropdown('#f-studio-btn', '#f-studio-panel', '#f-studio-label', STUDIOS, d2.studios);
-    wireDropdown('#f-country-btn', '#f-country-panel', '#f-country-label', COUNTRIES, d2.countries);
-    document.addEventListener('click', e => { if (!e.target.closest('.f-dropdown')) { $('#f-studio-panel')?.classList.add('hidden'); $('#f-country-panel')?.classList.add('hidden'); } });
-
-    const rangeMin = $('.f-range-min'), rangeMax = $('.f-range-max'), rangeFill = $('.f-range-fill');
-    const syncRangeUI = () => {
-      rangeFill.style.left = `${(d2.yearMin - 1920) / (thisYear - 1920) * 100}%`;
-      rangeFill.style.right = `${100 - (d2.yearMax - 1920) / (thisYear - 1920) * 100}%`;
-      $('#f-year-label').textContent = yearLabel();
-    };
-    rangeMin.oninput = () => { d2.yearMin = Math.min(Number(rangeMin.value), d2.yearMax); rangeMin.value = d2.yearMin; syncRangeUI(); updateLiveCount(); };
-    rangeMax.oninput = () => { d2.yearMax = Math.max(Number(rangeMax.value), d2.yearMin); rangeMax.value = d2.yearMax; syncRangeUI(); updateLiveCount(); };
-    $('#f-decade').onclick = e => {
-      const c = e.target.closest('.chip'); if (!c) return;
-      const [lo, hi] = c.dataset.decade.split(':').map(Number);
-      d2.yearMin = lo; d2.yearMax = hi; rangeMin.value = lo; rangeMax.value = hi;
-      $('#f-decade').querySelectorAll('.chip').forEach(x => x.classList.remove('on')); c.classList.add('on');
-      syncRangeUI(); updateLiveCount();
-    };
-    syncRangeUI();
-
-    $('#f-apply').onclick = () => {
-      Object.assign(f, d2, { providers: [...d2.providers], studios: [...d2.studios], countries: [...d2.countries] });
-      $('#filters-overlay').hidden = true;
-      load(true);
-    };
+    $('#more').onclick = () => { page++; load(); };
+    await load();
+    return;
   }
 
+  const [genres, trending, provs] = await Promise.all([
+    api(`/genre/${t}/list`).then(r => r.genres),
+    api(`/trending/${t}/week`),
+    api(`/watch/providers/${t}`, { watch_region: settings().region }).then(r => r.results).catch(() => []),
+  ]);
+  remember(trending.results);
+  const providers = provs.filter(p => CURATED_PROVIDERS.includes(p.provider_id))
+    .sort((a, b) => CURATED_PROVIDERS.indexOf(a.provider_id) - CURATED_PROVIDERS.indexOf(b.provider_id));
+  const sorts = SORT_GROUPS[t];
+  const f = FILTER_DEFAULTS();
+  let d2 = null; // draft for the "All filters" panel
+  let lang = '';
+  let page = 1, totalPages = 1, loading = false;
+
+  const sortLabel = key => (sorts.find(s => s[0] === key) || sorts[0])[1];
+  const genreName = id => genres.find(g => String(g.id) === String(id))?.name;
+  const yearText = st => (st.yearMin <= 1920 && st.yearMax >= thisYear) ? 'Any year' : (st.yearMin === st.yearMax ? `${st.yearMin}` : `${st.yearMin <= 1920 ? 'Older' : st.yearMin} – ${st.yearMax >= thisYear ? 'Now' : st.yearMax}`);
+  const decades = [[`${thisYear}:${thisYear}`, `${thisYear}`], ['2020:2029', '2020s'], ['2010:2019', '2010s'], ['2000:2009', '2000s'], ['1990:1999', '90s'], ['1980:1989', '80s'], ['1970:1979', '70s'], ['1920:1969', 'Older']];
+  const check = on => on ? `<span class="bw-check">${ICON.check}</span>` : '';
+
+  const heroEl = trending.results.some(x => x.backdrop_path) ? await hero(trending.results.filter(x => x.backdrop_path).slice(0, 8).map(x => ({ ...x, media_type: t }))) : null;
+  app.innerHTML = '';
+  if (heroEl) app.append(heroEl);
+  const pageEl = el(`<section class="page browse-page">
+    <div class="bw-title-row">
+      <div class="bw-title">
+        <button class="bw-sort-btn" data-pop="sort"><span class="bw-sort-word">${esc(sortLabel(f.sortKey))}</span> ${t === 'tv' ? 'TV Series' : 'Movies'}<span class="bw-title-chev">${ICON.chev}</span></button>
+      </div>
+      <div class="bw-bar" id="bw-bar">
+        <button class="bw-round" data-action="surprise" aria-label="Surprise me" title="Surprise me">${ICON.shuffle}</button>
+        <button class="bw-pill" data-pop="genre"><span>Genre</span>${ICON.chev}</button>
+        <button class="bw-pill" data-pop="year"><span>Year</span>${ICON.chev}</button>
+        <button class="bw-pill" data-pop="rating"><span>Rating</span>${ICON.chev}</button>
+        <button class="bw-pill" data-pop="service"><span>Service</span>${ICON.chev}</button>
+        <button class="bw-pill" data-pop="lang"><span>Language</span>${ICON.chev}</button>
+        <button class="bw-pill bw-pill-all" data-pop="all">${ICON.sliders}<span>All filters</span>${ICON.chev}</button>
+      </div>
+    </div>
+    <div class="bw-active" id="bw-active"></div>
+    <section class="row bw-themes"><h2>Browse by theme</h2><button class="arrow l" aria-label="Scroll left">${ICON.left}</button><button class="arrow r" aria-label="Scroll right">${ICON.right}</button>
+      <div class="track scrollbar-hide" id="bw-themes">${THEMES_BROWSE.map(([k, l]) => `<button class="bw-theme" data-theme="${k}"><img alt="" loading="lazy"><span>${esc(l)}</span></button>`).join('')}</div></section>
+    <h2 class="bw-grid-title" id="bw-grid-title">All ${noun}</h2>
+    <div class="grid" id="grid"></div>
+    <div class="more" id="bw-more"><div class="bw-spinner"></div></div>
+    <div class="bw-pop glass-pop" id="bw-pop" hidden></div>
+    <div class="bw-float" id="bw-float" aria-hidden="true">
+      <button class="bw-float-filters" data-pop="all">${ICON.sliders} Filters</button>
+      <div class="bw-float-genres scrollbar-hide"><button class="bw-fg${f.genre ? '' : ' on'}" data-fg="">All</button>${genres.map(g => `<button class="bw-fg" data-fg="${g.id}">${esc(g.name.replace('Science Fiction', 'Sci-Fi'))}</button>`).join('')}</div>
+      <button class="bw-float-more" data-action="fg-scroll" aria-label="More genres">${ICON.right}</button>
+      <button class="bw-round" data-action="surprise" aria-label="Surprise me">${ICON.shuffle}</button>
+    </div>
+  </section>`);
+  app.append(pageEl);
+  const q = s => pageEl.querySelector(s);
+  const grid = q('#grid'), pop = q('#bw-pop');
+
+  /* ---- query ---- */
+  const buildParams = (st, pg) => {
+    const sp = sortParams(t, st.sortKey);
+    const explicitGte = st.yearMin > 1920 ? `${st.yearMin}-01-01` : undefined;
+    const explicitLte = st.yearMax < thisYear ? `${st.yearMax}-12-31` : undefined;
+    const th = themeParams(t, st.theme);
+    const genresParam = [st.genre, th.with_genres].filter(Boolean).join(',');
+    return {
+      page: pg, with_genres: genresParam || undefined, with_keywords: th.with_keywords, with_original_language: lang || undefined,
+      ...sp,
+      'vote_count.gte': sp['vote_count.gte'] ?? (st.rating ? 100 : 50),
+      'vote_average.gte': st.rating || undefined,
+      [`${dateField}.gte`]: explicitGte ?? sp[`${dateField}.gte`],
+      [`${dateField}.lte`]: explicitLte ?? sp[`${dateField}.lte`],
+      certification_country: st.cert ? 'US' : undefined, certification: st.cert || undefined,
+      'with_runtime.gte': (LENGTHS.find(l => l[0] === st.length) || [])[2]?.gte, 'with_runtime.lte': (LENGTHS.find(l => l[0] === st.length) || [])[2]?.lte,
+      with_watch_providers: st.providers.join('|') || undefined, watch_region: st.providers.length ? settings().region : undefined,
+      with_companies: st.studios.join('|') || undefined, with_origin_country: st.countries.join('|') || undefined,
+    };
+  };
+  let loadToken = 0;
+  const load = async (reset) => {
+    if (reset) { page = 1; grid.innerHTML = ''; }
+    const token = ++loadToken;
+    loading = true;
+    try {
+      const resp = await api(`/discover/${t}`, buildParams(f, page));
+      if (token !== loadToken) return;
+      totalPages = Math.min(resp.total_pages || 1, 500);
+      remember(resp.results);
+      grid.insertAdjacentHTML('beforeend', resp.results.filter(x => x.poster_path).map(x => card({ ...x, media_type: t })).join(''));
+      if (reset && !resp.results.length) grid.innerHTML = `<p class="empty bw-empty">No ${noun} match these filters.</p>`;
+      q('#bw-more').hidden = page >= totalPages;
+    } finally { if (token === loadToken) loading = false; }
+  };
+  const apply = () => { syncBar(); load(true); };
+
+  /* ---- bar state ---- */
+  const syncBar = () => {
+    q('.bw-sort-word').textContent = sortLabel(f.sortKey);
+    const set = (pop, text, on) => { const b = q(`.bw-bar [data-pop="${pop}"]`); b.querySelector('span').textContent = text; b.classList.toggle('on', on); };
+    set('genre', genreName(f.genre) || 'Genre', !!f.genre);
+    set('year', yearText(f) === 'Any year' ? 'Year' : yearText(f), yearText(f) !== 'Any year');
+    set('rating', f.rating ? `${f.rating}+` : 'Rating', !!f.rating);
+    set('service', f.providers.length ? (f.providers.length === 1 ? (providers.find(p => p.provider_id === f.providers[0])?.provider_name || '1 service') : `${f.providers.length} services`) : 'Service', !!f.providers.length);
+    set('lang', lang ? ARK_LANGUAGES.find(([v]) => v === lang)?.[1] : 'Language', !!lang);
+    const extra = [f.cert, f.length, ...f.studios, ...f.countries].filter(Boolean).length;
+    q('.bw-bar [data-pop="all"] span').textContent = extra ? `All filters · ${extra}` : 'All filters';
+    q('.bw-bar [data-pop="all"]').classList.toggle('on', !!extra);
+    pageEl.querySelectorAll('.bw-theme').forEach(b => b.classList.toggle('on', b.dataset.theme === f.theme));
+    pageEl.querySelectorAll('.bw-fg').forEach(b => b.classList.toggle('on', b.dataset.fg === String(f.genre)));
+    const th = THEMES_BROWSE.find(x => x[0] === f.theme);
+    q('#bw-grid-title').innerHTML = th ? `${esc(th[1])} ${noun}<button class="bw-clear-theme" data-action="clear-theme" aria-label="Clear theme">${ICON.close}</button>` : `All ${noun}`;
+  };
+
+  /* ---- popovers ---- */
+  let popFor = null;
+  const closePop = () => { pop.hidden = true; popFor?.classList.remove('open'); popFor = null; };
+  const providerGrid = (st, attr) => providers.length
+    ? `<div class="bw-logo-grid">${providers.map(p => `<button class="bw-logo${st.providers.includes(p.provider_id) ? ' on' : ''}" ${attr}="${p.provider_id}" title="${esc(p.provider_name)}"><img src="${IMG}/w154${p.logo_path}" alt="${esc(p.provider_name)}"></button>`).join('')}</div>`
+    : '<p class="empty">Unavailable in your region.</p>';
+  const yearBlock = (st, prefix) => `<div class="bw-pop-head"><b>Released</b><span id="${prefix}-year-label">${esc(yearText(st))}</span></div>
+    <div class="f-range bw-range" data-range="${prefix}"><div class="f-range-track"></div><div class="f-range-fill"></div><input type="range" class="f-range-min" min="1920" max="${thisYear}" value="${st.yearMin}"><input type="range" class="f-range-max" min="1920" max="${thisYear}" value="${st.yearMax}"></div>
+    <div class="f-range-labels"><span>Older</span><span>Now</span></div>
+    <div class="bw-chip-grid">${decades.map(([v, l]) => `<button class="bw-chip${`${st.yearMin}:${st.yearMax}` === v ? ' on' : ''}" data-decade="${v}">${l}</button>`).join('')}</div>`;
+  const wireYear = (st, prefix, onChange) => {
+    const box = pop.querySelector(`[data-range="${prefix}"]`); if (!box) return;
+    const lo = box.querySelector('.f-range-min'), hi = box.querySelector('.f-range-max'), fill = box.querySelector('.f-range-fill');
+    const paint = () => {
+      fill.style.left = `${(st.yearMin - 1920) / (thisYear - 1920) * 100}%`;
+      fill.style.right = `${100 - (st.yearMax - 1920) / (thisYear - 1920) * 100}%`;
+      const lab = pop.querySelector(`#${prefix}-year-label`); if (lab) lab.textContent = yearText(st);
+      pop.querySelectorAll('[data-decade]').forEach(c => c.classList.toggle('on', c.dataset.decade === `${st.yearMin}:${st.yearMax}`));
+    };
+    lo.oninput = () => { st.yearMin = Math.min(Number(lo.value), st.yearMax); lo.value = st.yearMin; paint(); onChange(); };
+    hi.oninput = () => { st.yearMax = Math.max(Number(hi.value), st.yearMin); hi.value = st.yearMax; paint(); onChange(); };
+    pop.querySelectorAll('[data-decade]').forEach(c => c.onclick = () => {
+      const [a, b] = c.dataset.decade.split(':').map(Number);
+      const same = st.yearMin === a && st.yearMax === b;
+      st.yearMin = same ? 1920 : a; st.yearMax = same ? thisYear : b; lo.value = st.yearMin; hi.value = st.yearMax; paint(); onChange();
+    });
+    paint();
+  };
+  let yearTimer;
+  const renderPop = (which) => {
+    if (which === 'sort') {
+      pop.className = 'bw-pop glass-pop bw-pop-list';
+      pop.innerHTML = sorts.map(([k, l]) => `<button class="bw-item" data-sort="${k}">${ICON[SORT_ICONS[k]] || ''}<span>${esc(l)}</span>${check(k === f.sortKey)}</button>`).join('');
+      pop.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => { f.sortKey = b.dataset.sort; closePop(); apply(); });
+    } else if (which === 'genre') {
+      pop.className = 'bw-pop glass-pop bw-pop-genre';
+      pop.innerHTML = `<button class="bw-item" data-g=""><span>All ${noun}</span>${check(!f.genre)}</button>` + genres.map(g => `<button class="bw-item" data-g="${g.id}"><span>${esc(g.name)}</span>${check(String(g.id) === String(f.genre))}</button>`).join('');
+      pop.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { f.genre = b.dataset.g; closePop(); apply(); });
+    } else if (which === 'year') {
+      pop.className = 'bw-pop glass-pop bw-pop-year';
+      pop.innerHTML = yearBlock(f, 'bwq');
+      wireYear(f, 'bwq', () => { syncBar(); clearTimeout(yearTimer); yearTimer = setTimeout(() => load(true), 350); });
+    } else if (which === 'rating') {
+      pop.className = 'bw-pop glass-pop bw-pop-list';
+      pop.innerHTML = RATING_STEPS.map(([v, l]) => `<button class="bw-item" data-rating="${v}"><span>${l}</span>${check(f.rating === v)}</button>`).join('');
+      pop.querySelectorAll('[data-rating]').forEach(b => b.onclick = () => { f.rating = Number(b.dataset.rating); closePop(); apply(); });
+    } else if (which === 'service') {
+      pop.className = 'bw-pop glass-pop bw-pop-service';
+      pop.innerHTML = `<div class="bw-pop-head"><b>Service</b><span>${f.providers.length ? `${f.providers.length} selected` : 'Any'}</span></div>${providerGrid(f, 'data-prov')}`;
+      pop.querySelectorAll('[data-prov]').forEach(b => b.onclick = () => {
+        const id = Number(b.dataset.prov);
+        f.providers = f.providers.includes(id) ? f.providers.filter(x => x !== id) : [...f.providers, id];
+        b.classList.toggle('on'); pop.querySelector('.bw-pop-head span').textContent = f.providers.length ? `${f.providers.length} selected` : 'Any';
+        apply();
+      });
+    } else if (which === 'lang') {
+      pop.className = 'bw-pop glass-pop bw-pop-genre';
+      pop.innerHTML = ARK_LANGUAGES.map(([v, l]) => `<button class="bw-item" data-lang="${v}"><span>${esc(l)}</span>${check(v === lang)}</button>`).join('');
+      pop.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => { lang = b.dataset.lang; closePop(); apply(); });
+    } else if (which === 'all') {
+      d2 = { ...f, providers: [...f.providers], studios: [...f.studios], countries: [...f.countries] };
+      pop.className = 'bw-pop glass-pop bw-pop-all';
+      const seg = (name, list, cur) => `<div class="bw-chip-grid">${list.map(([v, l]) => `<button class="bw-chip${String(cur) === String(v) ? ' on' : ''}" data-${name}="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
+      const checks = (name, list, cur) => `<details class="bw-details"><summary>${cur.length ? `${cur.length} selected` : `Choose ${name === 'studio' ? 'studios' : 'countries'}`}${ICON.chev}</summary><div class="bw-check-list">${list.map(([v, l]) => `<label><input type="checkbox" data-${name}="${v}" ${cur.includes(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div></details>`;
+      pop.innerHTML = `<div class="bw-all-body">
+        <h3>Filters</h3>
+        ${yearBlock(d2, 'bwa')}
+        <div class="bw-pop-head"><b>Rating</b><span>${d2.rating ? d2.rating + '+' : 'Any'}</span></div>${seg('rate', [[0, 'Any'], [6, '6+'], [7, '7+'], [8, '8+']], d2.rating)}
+        <div class="bw-pop-head"><b>${t === 'tv' ? 'TV rating' : 'Age rating'}</b><span>${d2.cert || 'Any'}</span></div>${seg('cert', [['', 'Any'], ...CERTS[t].map(c => [c, c])], d2.cert)}
+        ${t === 'movie' ? `<div class="bw-pop-head"><b>Length</b><span>${d2.length ? LENGTHS.find(l => l[0] === d2.length)[1] : 'Any'}</span></div>${seg('len', [['', 'Any'], ...LENGTHS.map(l => [l[0], l[1]])], d2.length)}` : ''}
+        <div class="bw-pop-head"><b>Service</b><span>${d2.providers.length ? d2.providers.length + ' selected' : 'Any'}</span></div>${providerGrid(d2, 'data-aprov')}
+        <div class="bw-pop-head"><b>Studio</b><span>${d2.studios.length ? d2.studios.length + ' selected' : 'Any'}</span></div>${checks('studio', STUDIOS, d2.studios)}
+        <div class="bw-pop-head"><b>Country</b><span>${d2.countries.length ? d2.countries.length + ' selected' : 'Any'}</span></div>${checks('country', COUNTRIES, d2.countries)}
+      </div>
+      <div class="bw-all-foot"><button class="bw-reset" data-act="reset">Reset</button><button class="bw-show" data-act="show">Show ${noun}</button></div>`;
+      let countTimer;
+      const liveCount = () => {
+        clearTimeout(countTimer);
+        countTimer = setTimeout(async () => {
+          try {
+            const r = await api(`/discover/${t}`, buildParams(d2, 1));
+            pop.querySelector('[data-act="show"]').textContent = `Show ${r.total_results >= 10000 ? '10,000+' : r.total_results.toLocaleString()} ${noun}`;
+          } catch { /* keep label */ }
+        }, 300);
+      };
+      const segWire = (name, key, parse = v => v) => pop.querySelectorAll(`[data-${name}]`).forEach(b => {
+        if (b.tagName !== 'BUTTON') return;
+        b.onclick = () => {
+          d2[key] = parse(b.dataset[name]);
+          pop.querySelectorAll(`button[data-${name}]`).forEach(x => x.classList.toggle('on', x === b));
+          b.closest('.bw-chip-grid').previousElementSibling.querySelector('span').textContent = b.textContent === 'Any' ? 'Any' : b.textContent;
+          liveCount();
+        };
+      });
+      wireYear(d2, 'bwa', liveCount);
+      segWire('rate', 'rating', Number); segWire('cert', 'cert'); segWire('len', 'length');
+      pop.querySelectorAll('[data-aprov]').forEach(b => b.onclick = () => {
+        const id = Number(b.dataset.aprov);
+        d2.providers = d2.providers.includes(id) ? d2.providers.filter(x => x !== id) : [...d2.providers, id];
+        b.classList.toggle('on'); b.closest('.bw-logo-grid').previousElementSibling.querySelector('span').textContent = d2.providers.length ? d2.providers.length + ' selected' : 'Any';
+        liveCount();
+      });
+      const checkWire = (name, key) => pop.querySelectorAll(`input[data-${name}]`).forEach(cb => cb.onchange = () => {
+        d2[key] = [...pop.querySelectorAll(`input[data-${name}]:checked`)].map(x => x.dataset[name]);
+        const details = cb.closest('details');
+        details.querySelector('summary').firstChild.textContent = d2[key].length ? `${d2[key].length} selected` : `Choose ${name === 'studio' ? 'studios' : 'countries'}`;
+        details.previousElementSibling.querySelector('span').textContent = d2[key].length ? `${d2[key].length} selected` : 'Any';
+        liveCount();
+      });
+      checkWire('studio', 'studios'); checkWire('country', 'countries');
+      pop.querySelector('[data-act="reset"]').onclick = () => { const keep = { sortKey: f.sortKey, genre: f.genre, theme: f.theme }; d2 = { ...FILTER_DEFAULTS(), ...keep }; Object.assign(f, d2); closePop(); apply(); };
+      pop.querySelector('[data-act="show"]').onclick = () => { Object.assign(f, d2); closePop(); apply(); };
+      liveCount();
+    }
+  };
+  const openPop = (which, anchor) => {
+    if (popFor === anchor && !pop.hidden) { closePop(); return; }
+    closePop();
+    renderPop(which);
+    popFor = anchor; anchor.classList.add('open');
+    pop.hidden = false;
+    // Position under the anchor, kept inside the page horizontally; the
+    // floating bar's "Filters" opens upwards above it instead.
+    const pr = pageEl.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+    const w = pop.offsetWidth, maxLeft = pr.width - w - 16;
+    const alignRight = which === 'all' || which === 'service' || ar.left - pr.left + w > pr.width - 16;
+    let left = alignRight ? ar.right - pr.left - w : ar.left - pr.left;
+    left = Math.max(16, Math.min(left, maxLeft));
+    pop.style.left = `${left}px`;
+    if (anchor.closest('.bw-float')) {
+      pop.classList.add('bw-pop-up');
+      pop.style.top = 'auto';
+      pop.style.position = 'fixed';
+      pop.style.left = `${Math.max(16, Math.min(ar.left, innerWidth - w - 16))}px`;
+      pop.style.bottom = `${innerHeight - ar.top + 10}px`;
+    } else {
+      pop.style.position = ''; pop.style.bottom = '';
+      pop.style.top = `${ar.bottom - pr.top + 10}px`;
+    }
+  };
+
+  pageEl.addEventListener('click', e => {
+    const p = e.target.closest('[data-pop]');
+    if (p) { e.stopPropagation(); openPop(p.dataset.pop, p); return; }
+    const th = e.target.closest('[data-theme]');
+    if (th) { f.theme = f.theme === th.dataset.theme ? '' : th.dataset.theme; apply(); q('#bw-grid-title').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    const fg = e.target.closest('[data-fg]');
+    if (fg) { f.genre = fg.dataset.fg; apply(); return; }
+    const act = e.target.closest('[data-action]')?.dataset.action;
+    if (act === 'clear-theme') { f.theme = ''; apply(); }
+    else if (act === 'fg-scroll') q('.bw-float-genres').scrollBy({ left: 240, behavior: 'smooth' });
+    else if (act === 'surprise') surprise();
+  });
+  const outside = e => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('[data-pop]')) closePop(); };
+  const onKey = e => { if (e.key === 'Escape') closePop(); };
+  document.addEventListener('click', outside);
+  document.addEventListener('keydown', onKey);
+
+  async function surprise() {
+    try {
+      const first = await api(`/discover/${t}`, buildParams(f, 1));
+      const pg = 1 + Math.floor(Math.random() * Math.min(first.total_pages || 1, 20));
+      const r = pg === 1 ? first : await api(`/discover/${t}`, buildParams(f, pg));
+      const pool = r.results.filter(x => x.poster_path);
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      if (pick) location.hash = hrefOf({ ...pick, media_type: t });
+    } catch { /* ignore */ }
+  }
+
+  /* Theme art: the most popular title's backdrop for each theme. */
+  pageEl.querySelectorAll('.bw-theme').forEach(b => {
+    api(`/discover/${t}`, { sort_by: 'popularity.desc', 'vote_count.gte': 200, ...themeParams(t, b.dataset.theme) })
+      .then(r => { const x = r.results.find(i => i.backdrop_path); if (x) b.querySelector('img').src = `${IMG}/w500${x.backdrop_path}`; })
+      .catch(() => {});
+  });
+
+  /* Infinite scroll + the floating filter bar once the main bar scrolls away. */
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(en => {
+      if (en.target.id === 'bw-more' && en.isIntersecting && !loading && page < totalPages) { page++; load(); }
+      if (en.target.id === 'bw-bar') { const show = !en.isIntersecting && en.boundingClientRect.top < 0; q('#bw-float').classList.toggle('show', show); if (!show && popFor?.closest('.bw-float')) closePop(); }
+    });
+  }, { rootMargin: '0px 0px 400px 0px' });
+  io.observe(q('#bw-more')); io.observe(q('#bw-bar'));
+  listCleanup = () => { io.disconnect(); document.removeEventListener('click', outside); document.removeEventListener('keydown', onKey); };
+
+  syncBar();
   await load(true);
 }
 
@@ -777,6 +1039,7 @@ function loadHls(video, url) {
 }
 function formatTime(n) { if (!Number.isFinite(n)) return '0:00'; return Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0'); }
 async function startCinejoyPlayer(kind, id, title, season, episode, detail = null) {
+  try { activePlayback?.stopProgress?.(); } catch {}
   try { activePlayback?.ark?.destroy(); } catch {}
   try { activePlayback?.hls?.destroy(); } catch {}
   const slot = $('#player-slot');
@@ -793,6 +1056,15 @@ async function startCinejoyPlayer(kind, id, title, season, episode, detail = nul
   root.classList.add('showing-iframe');
   activePlayback = { root, video, hls: null, links: [], failures: [], activeLink: null, token, kind, id, season: s, episode: e, playerSource: 'vidsrc-sh', providersSettled: false };
   activePlayback.detail = detail;
+  /* Continue Watching: record the start (re-orders the watchlist in every
+     linked app) and resume/save this movie or episode's position. */
+  const progressMeta = {
+    mediaType: kind, id: Number(id), title, posterPath: detail?.poster_path ?? null, backdropPath: detail?.backdrop_path ?? null,
+    voteAverage: detail?.vote_average ?? null, releaseDate: detail?.release_date || detail?.first_air_date || null,
+    season: kind === 'tv' ? s : null, episode: kind === 'tv' ? e : null,
+  };
+  WatchProgress.record(progressMeta);
+  activePlayback.stopProgress = WatchProgress.track(video, () => progressMeta);
 
   /* ---- ArkPlayer for Scraper Sources (same chrome as ark-theater-play-web
      and ARKTheater's "new player (beta)"): wraps the <video> whenever a
@@ -1049,12 +1321,17 @@ async function startCinejoyPlayer(kind, id, title, season, episode, detail = nul
   }
 }
 async function play(kind, id, season, episode) {
+  if (kind === 'tv' && !season) {
+    const cw = WatchProgress.get('tv', id);
+    if (cw) { season = cw.season; episode = cw.episode; }
+  }
   $('#player-overlay').hidden = false;
   $('#player-slot').innerHTML = '<div class="player-empty skeleton"></div>';
   const detail = await api(`/${kind}/${id}`).catch(() => ({ title: 'Now playing' }));
   await startCinejoyPlayer(kind, id, titleOf(detail), season, episode, detail);
 }
 function closeOverlays() {
+  try { activePlayback?.stopProgress?.(); } catch {}
   try { activePlayback?.ark?.destroy(); } catch {}
   activePlayback?.hls?.destroy(); activePlayback = null;
   document.querySelectorAll('.overlay').forEach(o => o.hidden = true);

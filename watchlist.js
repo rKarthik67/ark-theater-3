@@ -1,5 +1,5 @@
 /* Client-side Watchlist, modeled on the original app's WatchlistService
-   (add/remove/sort/export/import/clear), minus the cross-device sync backend. */
+   (add/remove/sort/export/import/clear), synced through SharedWatchlist. */
 
 const Watchlist = (() => {
   const KEY = 'ark_watchlist_v1';
@@ -85,14 +85,51 @@ const Watchlist = (() => {
     }
   }
 
+  /* "Last activity": when any linked app (ARKTheater, ark-theater-play-web,
+     ark-theater-3) last started playing the title, else when it was added.
+     "Recently Added" sorts by this, matching ARKTheater's default
+     "Recently watched — newest first" order, so a title you just played
+     jumps to the front everywhere. */
+  const activityAt = item => Math.max(item.lastWatchedAt || 0, item.addedAt || 0);
+
   function sorted(by = 'addedAt') {
     const list = [...all()];
     if (by === 'title') list.sort((a, b) => a.title.localeCompare(b.title));
     else if (by === 'titleDesc') list.sort((a, b) => b.title.localeCompare(a.title));
     else if (by === 'rating') list.sort((a, b) => (b.voteAverage || 0) - (a.voteAverage || 0));
     else if (by === 'releaseDate') list.sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
-    else list.sort((a, b) => b.addedAt - a.addedAt);
+    else list.sort((a, b) => activityAt(b) - activityAt(a));
     return list;
+  }
+
+  /* Playback started (see WatchProgress.record). Only titles already on the
+     watchlist move; the shared server forwards it to the other apps. */
+  function markWatched(mediaType, id) {
+    const list = all();
+    const idx = list.findIndex(i => i.mediaType === mediaType && i.id === id);
+    if (idx === -1) return;
+    const at = Date.now();
+    list[idx] = { ...list[idx], lastWatchedAt: at };
+    save(list);
+    if (SharedWatchlist.isLinked()) {
+      SharedWatchlist.markWatchedRemote(mediaType, id, at).catch(err => console.warn('[ARK watchlist] watched sync failed', err));
+    }
+  }
+
+  /* Reflects server timestamps onto an item that is already here (the
+     server is authoritative for addedAt; lastWatchedAt only moves forward). */
+  function applyRemote(item) {
+    const list = all();
+    const idx = list.findIndex(i => i.mediaType === item.mediaType && i.id === item.id);
+    if (idx === -1) return false;
+    const cur = list[idx];
+    const patch = {};
+    if (item.addedAt && item.addedAt !== cur.addedAt) patch.addedAt = item.addedAt;
+    if (item.lastWatchedAt && item.lastWatchedAt > (cur.lastWatchedAt || 0)) patch.lastWatchedAt = item.lastWatchedAt;
+    if (!Object.keys(patch).length) return false;
+    list[idx] = { ...cur, ...patch };
+    localStorage.setItem(KEY, JSON.stringify(list));
+    return true;
   }
 
   function exportJson() {
@@ -129,5 +166,5 @@ const Watchlist = (() => {
     });
   }
 
-  return { all, has, add, remove, toggle, clear, sorted, exportJson, importJson, updateMeta, pendingDeletions, clearPendingDeletions };
+  return { all, has, add, remove, toggle, clear, sorted, markWatched, applyRemote, exportJson, importJson, updateMeta, pendingDeletions, clearPendingDeletions };
 })();
